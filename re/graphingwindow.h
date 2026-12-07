@@ -81,6 +81,7 @@ private slots:
     void loadDefinitions();
     void rescaleAxis(QCPAxis* axis);
     void toggleFollowMode();
+    void setFollowMode(bool enabled);
     void addNewGraph();    
     void appendToGraph(GraphParams &params, CANFrame &frame, QVector<double> &x, QVector<double> &y);
     void editSelectedGraph();
@@ -108,6 +109,7 @@ private:
     bool followGraphEnd;
 
     void showParamsDialog(int idx);
+    void scrollToGraphEnd();
     void closeEvent(QCloseEvent *event);
     void readSettings();
     void writeSettings();

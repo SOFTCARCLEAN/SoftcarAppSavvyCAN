@@ -111,7 +111,10 @@ GraphingWindow::GraphingWindow(const QVector<CANFrame> *frames, QWidget *parent)
     }
 
     needScaleSetup = true;
-    followGraphEnd = false;
+
+    followGraphEnd = QSettings().value("Graphing/AutoScroll", false).toBool();
+    ui->cbAutoScroll->setChecked(followGraphEnd);
+    connect(ui->cbAutoScroll, &QCheckBox::toggled, this, &GraphingWindow::setFollowMode);
 }
 
 GraphingWindow::~GraphingWindow()
@@ -236,22 +239,7 @@ void GraphingWindow::updatedFrames(int numFrames)
 
         if (needReplot)
         {
-            if (followGraphEnd)
-            {
-                //find the current X span and maintain that span but move the end of it over to match the new end
-                //of the actual graph. This causes the view to move with the data to always show the end
-                QCPRange range = ui->graphingView->xAxis->range();
-                double size = range.size();
-                bool foundRange;
-                QCPRange keyRange = ui->graphingView->graph()->getKeyRange(foundRange);
-                if (foundRange)
-                {
-                    double end, start;
-                    end = keyRange.upper;
-                    start = end - size;
-                    ui->graphingView->xAxis->setRange(start, end);
-                }
-            }
+            if (followGraphEnd) scrollToGraphEnd();
             ui->graphingView->replot();
         }
     }
@@ -671,7 +659,45 @@ void GraphingWindow::rescaleToData()
 
 void GraphingWindow::toggleFollowMode()
 {
-    followGraphEnd = !followGraphEnd;
+    ui->cbAutoScroll->toggle(); //the checkbox holds the state, so the menu and the box stay in sync
+}
+
+void GraphingWindow::setFollowMode(bool enabled)
+{
+    followGraphEnd = enabled;
+    QSettings().setValue("Graphing/AutoScroll", enabled);
+
+    if (enabled)
+    {
+        scrollToGraphEnd();
+        ui->graphingView->replot();
+    }
+}
+
+//keep the current X span but move its end to the newest point of all visible graphs
+void GraphingWindow::scrollToGraphEnd()
+{
+    bool haveEnd = false;
+    double end = 0.0;
+
+    for (int i = 0; i < ui->graphingView->graphCount(); i++)
+    {
+        QCPGraph *graph = ui->graphingView->graph(i);
+        if (!graph->visible()) continue;
+
+        bool foundRange;
+        QCPRange keyRange = graph->getKeyRange(foundRange);
+        if (foundRange && (!haveEnd || keyRange.upper > end))
+        {
+            end = keyRange.upper;
+            haveEnd = true;
+        }
+    }
+
+    if (!haveEnd) return;
+
+    double size = ui->graphingView->xAxis->range().size();
+    ui->graphingView->xAxis->setRange(end - size, end);
 }
 
 void GraphingWindow::contextMenuRequest(QPoint pos)
