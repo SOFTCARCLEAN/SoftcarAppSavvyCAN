@@ -17,6 +17,13 @@
    <item>
     <widget class="QCustomPlot" name="graphingView" native="true"/>
    </item>
+   <item>
+    <widget class="QCheckBox" name="cbAutoScroll">
+     <property name="text">
+      <string>Autoscroll (follow the newest data)</string>
+     </property>
+    </widget>
+   </item>
   </layout>
  </widget>
  <customwidgets>

@@ -31,6 +31,7 @@ private slots:
     void zoomIn();
     void zoomOut();
     void selectionChanged();
+    void setFollowMode(bool enabled);
 
 private:
     Ui::TemporalGraphWindow *ui;    
@@ -39,12 +40,16 @@ private:
     bool followGraphEnd;
     QCPGraph *graph;
     double xminval, xmaxval, yminval, ymaxval;
+    int plottedFrames; //how many entries of modelFrames are already on the plot
     void closeEvent(QCloseEvent *event);
     bool eventFilter(QObject *obj, QEvent *event);
     void readSettings();
     void writeSettings();
     void generateGraph();
-
+    void createScatterGraph();
+    void clearPlot();
+    void appendNewFrames();
+    void scrollToGraphEnd();
 };
 
 #endif // TEMPORALGRAPHWINDOW_H

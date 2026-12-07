@@ -3,6 +3,9 @@
 #include "helpwindow.h"
 #include "mainwindow.h"
 
+//narrowest time window (in seconds) used by autoscroll when there is only little data yet
+static const double MIN_FOLLOW_SPAN = 10.0;
+
 QString HexTicker::getTickLabel (double tick, const QLocale& locale, QChar formatChar, int precision)
 {
     Q_UNUSED(formatChar);
@@ -18,12 +21,14 @@ TemporalGraphWindow::TemporalGraphWindow(const QVector<CANFrame> *frames, QWidge
     ui(new Ui::TemporalGraphWindow)
 {
     ui->setupUi(this);
-    followGraphEnd = true;  // Active l’auto-scroll au démarrage
 
-    // Todo add a checkbox to enable or not autoscroll
-    /*connect(ui->cbAutoScroll, &QCheckBox::toggled, this, [this](bool checked){
-    followGraphEnd = checked;
-    });*/
+    graph = nullptr;
+    plottedFrames = 0;
+    xminval = xmaxval = yminval = ymaxval = 0.0;
+
+    followGraphEnd = QSettings().value("Temporal/AutoScroll", true).toBool();
+    ui->cbAutoScroll->setChecked(followGraphEnd);
+    connect(ui->cbAutoScroll, &QCheckBox::toggled, this, &TemporalGraphWindow::setFollowMode);
 
     setWindowFlags(Qt::Window);
 
@@ -115,74 +120,114 @@ void TemporalGraphWindow::writeSettings()
 
 void TemporalGraphWindow::updatedFrames(int numFrames)
 {
-    CANFrame thisFrame;
-    QVector<double> x, y;
-    bool appendedToGraph = false;
-    bool needReplot = false;
-
-    if (numFrames == -1) //all frames deleted. Kill the display
+    //-1 is sent when frames are cleared but also after a file load, -2 for an all new set of frames.
+    //In each case start over from whatever is in the list now.
+    if (numFrames == -1 || numFrames == -2)
     {
-        //removeAllGraphs();
-        //now instead of removing the graphs regenerate them which will blank them out but leave them there in case
-        //more traffic that matches comes in or someone otherwise loads more data
-        ui->graphingView->clearGraphs(); //temporarily remove the graphs from the graph view
-        ui->graphingView->clearPlottables();
-        ui->graphingView->replot(); //now, redisplay them all
-
-    }
-    else if (numFrames == -2) //all new set of frames. Reset
-    {
-        //there shouldn't be any need to actually remove the graphs.
-        //regenerate them instead
-        ui->graphingView->clearGraphs(); //temporarily remove the graphs from the graph view
-        //needScaleSetup = true;
+        clearPlot();
         generateGraph();
-        //ui->graphingView->replot(); //now, redisplay them all
+        ui->graphingView->replot();
     }
-    else //just got some new frames. See if they are relevant.
+    else //just got some new frames
     {
-        if (numFrames > modelFrames->count()) return;
+        appendNewFrames();
+    }
+}
 
-            appendedToGraph = false;
-            x.clear();
-            y.clear();
-            for (int i = modelFrames->count() - numFrames; i < modelFrames->count(); i++)
-            {
-                thisFrame = modelFrames->at(i);
-                /*
-                if (graphParams[j].ID == thisFrame.ID)
-                {
-                    appendToGraph(graphParams[j], thisFrame, x, y);
-                    appendedToGraph = true;
-                }*/
-            }
-            if (appendedToGraph)
-            {
-                //graphParams[j].ref->addData(x, y);
-                needReplot = true;
-            }
+void TemporalGraphWindow::clearPlot()
+{
+    ui->graphingView->clearPlottables(); //deletes the graph and the color map
+    graph = nullptr;
+    plottedFrames = 0;
+}
 
-        if (needReplot)
+void TemporalGraphWindow::createScatterGraph()
+{
+    graph = ui->graphingView->addGraph();
+    graph->setLineStyle(QCPGraph::lsNone); //no lines
+    graph->setScatterStyle(QCPScatterStyle::ssCircle);
+    QPen graphPen;
+    graphPen.setColor(Qt::blue);
+    graphPen.setWidth(2);
+    graph->setPen(graphPen);
+}
+
+//Only counts what is not plotted yet. The number sent with the signal is not usable here
+//because modelFrames can be the filtered list, which grows more slowly.
+void TemporalGraphWindow::appendNewFrames()
+{
+    const int frameCount = modelFrames->count();
+    if (frameCount < plottedFrames) clearPlot(); //the list shrunk, start over
+    if (frameCount == plottedFrames) return;
+
+    const bool firstData = (graph == nullptr);
+    if (firstData) createScatterGraph();
+
+    const double oldYMin = yminval, oldYMax = ymaxval;
+    QVector<double> x, y;
+    x.reserve(frameCount - plottedFrames);
+    y.reserve(frameCount - plottedFrames);
+
+    for (int i = plottedFrames; i < frameCount; i++)
+    {
+        const double time = modelFrames->at(i).timeStamp().microSeconds() / 1000000.0;
+        const double id = modelFrames->at(i).frameId();
+        x.append(time);
+        y.append(id);
+
+        if (firstData && i == plottedFrames)
         {
-            if (followGraphEnd)
-            {
-                //find the current X span and maintain that span but move the end of it over to match the new end
-                //of the actual graph. This causes the view to move with the data to always show the end
-                QCPRange range = ui->graphingView->xAxis->range();
-                double size = range.size();
-                bool foundRange;
-                QCPRange keyRange = ui->graphingView->graph()->getKeyRange(foundRange);
-                if (foundRange)
-                {
-                    double end, start;
-                    end = keyRange.upper;
-                    start = end - size;
-                    ui->graphingView->xAxis->setRange(start, end);
-                }
-            }
-            ui->graphingView->replot();
+            xminval = xmaxval = time;
+            yminval = ymaxval = id;
+        }
+        else
+        {
+            xminval = qMin(xminval, time);
+            xmaxval = qMax(xmaxval, time);
+            yminval = qMin(yminval, id);
+            ymaxval = qMax(ymaxval, id);
         }
     }
+
+    graph->addData(x, y);
+    plottedFrames = frameCount;
+
+    if (firstData)
+    {
+        ui->graphingView->xAxis->setRange(xminval, xminval + MIN_FOLLOW_SPAN);
+        ui->graphingView->yAxis->setRange(yminval - 16, ymaxval + 16);
+    }
+
+    if (followGraphEnd)
+    {
+        //make room for an ID outside of everything seen so far
+        if (!firstData && (yminval < oldYMin || ymaxval > oldYMax))
+            ui->graphingView->yAxis->setRange(ui->graphingView->yAxis->range().expanded(QCPRange(yminval, ymaxval)));
+        scrollToGraphEnd();
+    }
+
+    ui->graphingView->replot();
+}
+
+void TemporalGraphWindow::setFollowMode(bool enabled)
+{
+    followGraphEnd = enabled;
+    QSettings().setValue("Temporal/AutoScroll", enabled);
+
+    if (enabled)
+    {
+        scrollToGraphEnd();
+        ui->graphingView->replot();
+    }
+}
+
+//keep the current X span but move its end to the newest frame
+void TemporalGraphWindow::scrollToGraphEnd()
+{
+    if (!graph) return;
+
+    double size = ui->graphingView->xAxis->range().size();
+    ui->graphingView->xAxis->setRange(xmaxval - size, xmaxval);
 }
 
 void TemporalGraphWindow::generateGraph()
@@ -193,8 +238,7 @@ void TemporalGraphWindow::generateGraph()
     ui->graphingView->clearPlottables();
 
     qDebug() << "Regenerating the graph";
-    ui->graphingView->addGraph();
-    graph = ui->graphingView->graph();
+    createScatterGraph();
 
     QVector<double> x, y;
     int frameCount = modelFrames->count();
@@ -215,13 +259,8 @@ void TemporalGraphWindow::generateGraph()
         if (y[i] < yminval) yminval = y[i];
     }
 
-    ui->graphingView->graph()->setData(x,y);
-    ui->graphingView->graph()->setLineStyle(QCPGraph::lsNone); //no lines
-    ui->graphingView->graph()->setScatterStyle(QCPScatterStyle::ssCircle);
-    QPen graphPen;
-    graphPen.setColor(Qt::blue);
-    graphPen.setWidth(2);
-    ui->graphingView->graph()->setPen(graphPen);
+    graph->setData(x,y);
+    plottedFrames = frameCount;
 
     qDebug() << "xmin: " << xminval;
     qDebug() << "xmax: " << xmaxval;
@@ -266,6 +305,8 @@ void TemporalGraphWindow::generateGraph()
     colorMap->setGradient(QCPColorGradient::gpJet);
     colorMap->rescaleDataRange(true);
     ui->graphingView->rescaleAxes();
+    if (followGraphEnd && ui->graphingView->xAxis->range().size() < MIN_FOLLOW_SPAN)
+        ui->graphingView->xAxis->setRange(xmaxval - MIN_FOLLOW_SPAN, xmaxval);
     ui->graphingView->replot();
 }
 

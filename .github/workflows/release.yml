@@ -53,6 +53,8 @@ jobs:
       - name: Checkout code
         uses: actions/checkout@v3
         with:
+          # branch head, so that config.h holds the version committed by prepare-version
+          ref: ${{ github.ref }}
           fetch-depth: 0
 
       - name: Setup Qt
@@ -95,6 +97,9 @@ jobs:
     needs: [ prepare-version, build-windows ]
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout changelog
+        uses: actions/checkout@v3
+
       - name: Download installer artifact
         uses: actions/download-artifact@v4
         with:
@@ -114,4 +119,5 @@ jobs:
         with:
           tag_name: "v${{ needs.prepare-version.outputs.version }}"
           name: "Release v${{ needs.prepare-version.outputs.version }}"
+          body_path: CHANGELOG.md
           files: ./release/*

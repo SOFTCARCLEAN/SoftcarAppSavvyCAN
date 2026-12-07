@@ -30,6 +30,7 @@ public:
     static bool saveFrameFile(QString &, const QVector<CANFrame>*);
 
     //These do the actual loading and saving and can be used directly if you'd prefer
+    static bool loadASCWithFallback(QString, QVector<CANFrame>*);
     static bool autoDetectLoadFile(QString, QVector<CANFrame>*);
     static bool loadCRTDFile(QString, QVector<CANFrame>*);
     static bool loadNativeCSVFile(QString, QVector<CANFrame>*);
