@@ -109,6 +109,8 @@ SOURCES += main.cpp\
     filterutility.cpp \
     pcaplite.cpp
 
+HEADERS += pinnedcheckdelegate.h
+
 HEADERS  += mainwindow.h \
     can_structs.h \
     canbridgewindow.h \

@@ -1,5 +1,6 @@
 #include "mainwindow.h"
 #include "ui_mainwindow.h"
+#include "pinnedcheckdelegate.h"
 #include "can_structs.h"
 #include <QDateTime>
 #include <QFileDialog>
@@ -194,8 +195,18 @@ MainWindow::MainWindow(QWidget *parent) :
     ui->lbFPS->setText("0");
     ui->lbNumFrames->setText("0");
 
-    // Prevent annoying accidental horizontal scrolling when filter list is populated with long interpreted message names
-    // ui->listFilters->horizontalScrollBar()->setEnabled(false);
+    // Long message names scroll sideways while the check boxes stay in place
+    ui->listFilters->setItemDelegate(new PinnedCheckDelegate(ui->listFilters));
+    ui->listFilters->setHorizontalScrollMode(QAbstractItemView::ScrollPerPixel);
+    ui->listFilters->setTextElideMode(Qt::ElideNone);
+
+    // The right panel can be resized with the handle; its width is remembered
+    ui->splitterMain->setStretchFactor(0, 1);
+    ui->splitterMain->setStretchFactor(1, 0);
+    splitterRestored = ui->splitterMain->restoreState(QSettings().value("Main/SplitterState").toByteArray());
+    connect(ui->splitterMain, &QSplitter::splitterMoved, this, [this]() {
+        QSettings().setValue("Main/SplitterState", ui->splitterMain->saveState());
+    });
 
     connect(&updateTimer, &QTimer::timeout, this, &MainWindow::tickGUIUpdate);
     updateTimer.setInterval(250);
@@ -377,6 +388,19 @@ bool MainWindow::eventFilter(QObject *obj, QEvent *event)
 }
 
 
+void MainWindow::showEvent(QShowEvent *event)
+{
+    QMainWindow::showEvent(event);
+    if (!splitterRestored)
+    {
+        //default width of the right panel, set once the window has its real size
+        const int total = ui->splitterMain->width();
+        const int panel = qBound(220, total / 4, 450);
+        ui->splitterMain->setSizes(QList<int>() << total - panel << panel);
+        splitterRestored = true;
+    }
+}
+
 void MainWindow::updateSettings()
 {
     readUpdateableSettings();
@@ -435,6 +459,7 @@ void MainWindow::readUpdateableSettings()
     tempBool = settings.value("Main/TimeMillis", false).toBool();
     if (tempBool) ts = TS_MILLIS;
     model->setTimeStyle(ts);
+    CANConnection::setUseSystemTime(settings.value("Main/TimeClock", false).toBool());
 
     useFiltered = settings.value("Main/UseFiltered", false).toBool();
     model->setTimeFormat(settings.value("Main/TimeFormat", "MMM-dd HH:mm:ss.zzz").toString());
@@ -445,8 +470,6 @@ void MainWindow::readUpdateableSettings()
 
     CSVAbsTime = settings.value("Main/CSVAbsTime", false).toBool();
 
-    if (!settings.value("Main/FilterLabeling", false).toBool())
-        ui->listFilters->setMaximumWidth(175);
     updateFilterList();    
 }    
 
@@ -901,6 +924,9 @@ void MainWindow::updateFilterList()
 
     inhibitFilterUpdate = true;
 
+    const int scrollX = ui->listFilters->horizontalScrollBar()->value();
+    const int scrollY = ui->listFilters->verticalScrollBar()->value();
+
     ui->listFilters->clear();
     ui->listBusFilters->clear();
 
@@ -911,6 +937,9 @@ void MainWindow::updateFilterList()
     {
         /*QListWidgetItem *thisItem = */FilterUtility::createCheckableFilterItem(filterIter.key(), filterIter.value(), ui->listFilters);
     }
+    ui->listFilters->doItemsLayout(); //computes the scroll ranges before restoring the position
+    ui->listFilters->horizontalScrollBar()->setValue(scrollX);
+    ui->listFilters->verticalScrollBar()->setValue(scrollY);
 
     if (busFilters->isEmpty()) return;
 

@@ -219,6 +219,8 @@ private:
     void addFrameToDisplay(CANFrame &, bool);
     void updateFileStatus();
     void closeEvent(QCloseEvent *event);
+    void showEvent(QShowEvent *event) override;
+    bool splitterRestored = false;
     void killEmAll();
     void killWindow(QDialog *win);
     void readSettings();
