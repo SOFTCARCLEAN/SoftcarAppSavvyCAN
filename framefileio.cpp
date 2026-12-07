@@ -197,6 +197,7 @@ bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache
     dialog.setDirectory(settings.value("FileIO/LoadSaveDirectory", dialog.directory().path()).toString());
     dialog.setFileMode(QFileDialog::ExistingFile);
     dialog.setNameFilters(filters);
+    dialog.selectNameFilter(filters[14]); //CANalyzer ASC by default
     dialog.setViewMode(QFileDialog::Detail);
 
     if (dialog.exec() == QDialog::Accepted)
@@ -228,7 +229,7 @@ bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache
         if (selectedNameFilter == filters[11]) result = loadPCANFile(filename, frameCache);
         if (selectedNameFilter == filters[12]) result = loadKvaserFile(filename, frameCache, false);
         if (selectedNameFilter == filters[13]) result = loadKvaserFile(filename, frameCache, true);
-        if (selectedNameFilter == filters[14]) result = loadCanalyzerASC(filename, frameCache);
+        if (selectedNameFilter == filters[14]) result = loadASCWithFallback(filename, frameCache);
         if (selectedNameFilter == filters[15]) result = loadCanalyzerBLF(filename, frameCache);
         if (selectedNameFilter == filters[16]) result = loadCARBUSAnalyzerFile(filename, frameCache);
         if (selectedNameFilter == filters[17]) result = loadCANHackerFile(filename, frameCache);
@@ -253,7 +254,9 @@ bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache
         }
         else
         {
-            if (dialog.selectedNameFilter() != filters[0])
+            //With ASC and nothing read, the autodetect fallback has already shown its own message
+            const bool alreadyReported = (selectedNameFilter == filters[14] && frameCache->isEmpty());
+            if (selectedNameFilter != filters[0] && !alreadyReported)
             {
                 QMessageBox msgBox;
                 msgBox.setText("File load completed with errors.\r\nPerhaps you selected the wrong file type?");
@@ -265,6 +268,25 @@ bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache
     return false;
 }
 
+
+//ASC is the default choice of the load dialog. If the file turns out to be something else, try to autodetect it.
+bool FrameFileIO::loadASCWithFallback(QString filename, QVector<CANFrame>* frames)
+{
+    const int initialCount = frames->count();
+    const bool ascOk = loadCanalyzerASC(filename, frames);
+    //The ASC loader reports success with no frames at all on most other formats so count them too.
+    const bool gotFrames = frames->count() > initialCount;
+
+    //A real ASC file with some bad lines keeps what could be read, so the caller can offer to salvage it.
+    if (gotFrames && (ascOk || isCanalyzerASC(filename))) return ascOk;
+
+    QVector<CANFrame> detected;
+    if (!autoDetectLoadFile(filename, &detected) || detected.isEmpty()) return false;
+
+    frames->resize(initialCount);
+    *frames += detected;
+    return true;
+}
 
 //Try every format by first using the "is" functions which try to detect whether a given file is a good match to that
 //file format or not. Those functions are much less tolerant than the load functions and so should help to discriminate
@@ -1732,7 +1754,8 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
         line = inFile->readLine();
         if (inHeader)
         {
-            if (line.startsWith("//"))
+            const bool isCommentLine = line.startsWith("//"); //checked before line gets cut below
+            if (isCommentLine)
             {
                 line = line.right(line.length() - 11);
                 QList<QByteArray> versionTokens = line.split('.');
@@ -1744,7 +1767,7 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
                     qDebug() << "Major: " << verMajor << " Minor:" << verMinor << " Rev:" << verRevision;
                 }
             }
-            if (line.startsWith("//") ||  lineCounter > 4)
+            if (isCommentLine ||  lineCounter > 4)
             {
                 inHeader = false;
                 continue;
