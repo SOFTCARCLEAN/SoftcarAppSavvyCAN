@@ -865,6 +865,7 @@ void CANFrameModel::clearFrames()
     filteredFrames.reserve(preallocSize);
     this->endResetModel();
     lastUpdateNumFrames = 0;
+    timeOffset = 0; //a previous "Normalize Frame Timing" must not shift the next capture
     mutex.unlock();
 
     emit updatedFiltersList();

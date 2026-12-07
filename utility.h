@@ -173,12 +173,20 @@ public:
         return QString::number(value, 16).toUpper().rightJustified(2,'0');
     }
 
+    //Date and time to show in System Clock mode. Stamps counted from the start of a capture (not from
+    //the Unix epoch) are shown as plain elapsed time: the local time zone would shift them by its offset.
+    static QDateTime clockDateTime(qint64 msecs)
+    {
+        const qint64 tenYearsInMs = 10LL * 365 * 24 * 3600 * 1000;
+        return QDateTime::fromMSecsSinceEpoch(msecs, (msecs < tenYearsInMs) ? Qt::UTC : Qt::LocalTime);
+    }
+
     static QVariant formatTimestamp(uint64_t timestamp)
     {
         switch (timeStyle)
         {
         case TS_CLOCK:
-            return QDateTime::fromMSecsSinceEpoch(timestamp / 1000);
+            return clockDateTime(timestamp / 1000);
             break;
         case TS_MILLIS:
             return (double)timestamp / 1000.0;

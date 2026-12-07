@@ -27,12 +27,7 @@ CANConManager::CANConManager(QObject *parent): QObject(parent)
     resetTimeBasis();
 
     QSettings settings;
-
-    if (settings.value("Main/TimeClock", false).toBool())
-    {
-        useSystemTime = true;
-    }
-    else useSystemTime = false;
+    CANConnection::setUseSystemTime(settings.value("Main/TimeClock", false).toBool());
 }
 
 void CANConManager::resetTimeBasis()
@@ -220,7 +215,7 @@ bool CANConManager::sendFrame(const CANFrame& pFrame)
         {
             workingFrame.bus -= busBase;
             workingFrame.isReceived = false;
-            if (useSystemTime)
+            if (CANConnection::usesSystemTime())
             {
                 workingFrame.setTimeStamp(QCanBusFrame::TimeStamp(0,QDateTime::currentMSecsSinceEpoch() * 1000));
             }

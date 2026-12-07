@@ -2,6 +2,8 @@
 #include <QThread>
 #include "canconnection.h"
 
+std::atomic<bool> CANConnection::useSystemTime{false};
+
 CANConnection::CANConnection(QString pPort,
                              QString pDriver,
                              CANCon::type pType,
@@ -82,11 +84,7 @@ void CANConnection::start()
 
     QSettings settings;
 
-    if (settings.value("Main/TimeClock", false).toBool())
-    {
-        useSystemTime = true;
-    }
-    else useSystemTime = false;
+    useSystemTime = settings.value("Main/TimeClock", false).toBool();
 
     /* in multithread case, this will be called before entering thread event loop */
     return piStarted();

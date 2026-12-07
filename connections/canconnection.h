@@ -1,6 +1,7 @@
 #ifndef CANCONNECTION_H
 #define CANCONNECTION_H
 
+#include <atomic>
 #include <Qt>
 #include <QObject>
 #include "utils/lfqueue.h"
@@ -260,8 +261,13 @@ protected:
      */
     void setCapSuspended(bool pIsSuspended);
 
+public:
+    /* Shared by all connections so that a change in the preferences applies to the open ones too */
+    static void setUseSystemTime(bool pUse) { useSystemTime = pUse; }
+    static bool usesSystemTime() { return useSystemTime; }
+
 protected:
-    bool useSystemTime;
+    static std::atomic<bool> useSystemTime;
 
     /**************************************************************/
     /***********     protected interface to implement       *******/
