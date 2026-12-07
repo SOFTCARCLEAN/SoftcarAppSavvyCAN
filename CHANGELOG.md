@@ -1,5 +1,18 @@
 # Changelog
 
+## 26.12.07-1
+
+### Nouveautés
+- **Panneau de droite redimensionnable** : faites glisser la séparation entre le tableau des trames et le panneau (boutons et filtres). La largeur choisie est mémorisée.
+- **Filtre des trames** : défilement horizontal pour lire les noms longs, les cases à cocher restent en place.
+- **Version macOS** (`.dmg`), en plus de l'installateur Windows. Mac Intel, ou Apple Silicon via Rosetta. L'application n'est pas signée par Apple : au premier lancement, autorisez-la dans *Réglages Système → Confidentialité et sécurité*.
+
+### Corrections
+- **Affichage « System Clock »** :
+  - le réglage s'applique tout de suite aux connexions déjà ouvertes (il fallait les rouvrir) ;
+  - les horodatages relatifs (anciens fichiers, trames normalisées) ne sont plus décalés du fuseau horaire ;
+  - un « Normalize Frame Timing » ne décale plus la capture suivante après « Clear Frames ».
+
 ## 26.12.07
 
 ### Nouveautés

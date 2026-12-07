@@ -93,8 +93,76 @@ jobs:
           name: SavvyCAN-installer
           path: ./Output/SavvyCAN_${{ needs.prepare-version.outputs.version }}_Setup.exe
 
+  build-macos:
+    needs: prepare-version
+    # Qt 5.15.2 only exists for Intel; the app runs on Apple Silicon through Rosetta
+    runs-on: macos-15-intel
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v3
+        with:
+          ref: ${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Setup Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '5.15.2'
+          host: 'mac'
+          target: 'desktop'
+          arch: 'clang_64'
+          cache: true
+
+      - name: Build Project
+        run: |
+          set -o pipefail
+          qmake CONFIG+=release
+          # the compiler errors are repeated as annotations, readable on the run page
+          make -j"$(sysctl -n hw.ncpu)" 2>&1 | tee build.log || {
+            grep -E "error:|Error [0-9]|ld: " build.log | head -8 | sed 's/^/::error::/'
+            exit 1
+          }
+
+      - name: Deploy Application with macdeployqt
+        run: |
+          APP=bin/SavvyCAN.app
+          # macdeployqt leaves out the CAN bus plugins
+          mkdir -p "$APP/Contents/PlugIns/canbus"
+          cp "$QT_ROOT_DIR"/plugins/canbus/*.dylib "$APP/Contents/PlugIns/canbus/" 2>/dev/null || cp "$Qt5_DIR"/plugins/canbus/*.dylib "$APP/Contents/PlugIns/canbus/"
+          rm -f "$APP"/Contents/PlugIns/canbus/*_debug.dylib
+          ARGS=()
+          for plugin in "$APP"/Contents/PlugIns/canbus/*.dylib; do ARGS+=("-executable=$plugin"); done
+          macdeployqt "$APP" "${ARGS[@]}"
+          # ad-hoc signature (no Apple developer certificate)
+          codesign --force --deep --sign - "$APP"
+          codesign --verify --deep "$APP"
+
+      - name: Check that the application starts
+        run: |
+          bin/SavvyCAN.app/Contents/MacOS/SavvyCAN > start.log 2>&1 &
+          PID=$!
+          sleep 15
+          if ! kill -0 $PID 2>/dev/null; then
+            tail -5 start.log | sed 's/^/::error::/'
+            exit 1
+          fi
+          kill $PID
+
+      - name: Build disk image
+        run: |
+          mkdir dmg
+          cp -R bin/SavvyCAN.app dmg/
+          ln -s /Applications dmg/Applications
+          hdiutil create -volname SavvyCAN -srcfolder dmg -ov -format UDZO "SavvyCAN_${{ needs.prepare-version.outputs.version }}_macOS.dmg"
+
+      - name: Upload disk image artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: SavvyCAN-macos
+          path: ./SavvyCAN_${{ needs.prepare-version.outputs.version }}_macOS.dmg
+
   create-release:
-    needs: [ prepare-version, build-windows ]
+    needs: [ prepare-version, build-windows, build-macos ]
     runs-on: ubuntu-latest
     steps:
       - name: Checkout changelog
@@ -104,6 +172,12 @@ jobs:
         uses: actions/download-artifact@v4
         with:
           name: SavvyCAN-installer
+          path: ./release/
+
+      - name: Download disk image artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: SavvyCAN-macos
           path: ./release/
 
       - name: Generate daily incremental tag
